@@ -1,21 +1,22 @@
 # RoleScout Evaluation Report
 
-- Generated: `2026-12-29T15:58:06Z`
+- Generated: `2026-12-29T17:22:55Z`
 - Corpus size: **40** curated jobs
-- Embedding model: `local-hash-semantic-768`
-- Agent mode: `offline-deterministic`
+- Embedding model: `gemini-embedding-001`
+- Agent mode: `gemini:gemini-2.5-flash`
 
 ## Retrieval Comparison (16 Golden Queries)
 
 | Mode | Recall@5 | Recall@10 | MRR | NDCG@10 | p95 Latency |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `keyword` | 0.661 | 0.874 | 0.969 | 0.833 | 13.6 ms |
-| `vector` | 0.710 | 0.882 | 0.938 | 0.830 | 14.6 ms |
-| `hybrid_rrf` | 0.705 | 0.915 | 0.938 | 0.866 | 13.5 ms |
-| `hybrid_rerank` | 0.767 | 0.923 | 1.000 | 0.886 | 15.1 ms |
+| `keyword` | 0.661 | 0.874 | 0.969 | 0.833 | 18.7 ms |
+| `vector` | 0.745 | 0.944 | 1.000 | 0.896 | 15.1 ms |
+| `hybrid_rrf` | 0.749 | 0.948 | 1.000 | 0.909 | 15.6 ms |
+| `hybrid_rerank` | 0.751 | 0.885 | 1.000 | 0.877 | 15.1 ms |
 
 ## Agent Evaluation
 
+- Providers observed: `['gemini:gemini-2.5-flash']`
 - Tool-call accuracy: **100.0%**
 - Structured-output (Pydantic) pass rate: **100.0%**
 - Citation groundedness: **100.0%**

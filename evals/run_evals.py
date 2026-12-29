@@ -86,97 +86,109 @@ def run_all_evals() -> dict[str, Any]:
 
     with tempfile.TemporaryDirectory() as tmpdir:
         db = Database(f"sqlite:///{Path(tmpdir) / 'eval.db'}", embedding_dim=cfg.embedding_dim)
-        db.init_schema()
-        seed_jobs = load_seed_jobs(cfg.seed_jobs_path)
-        sync_stats = sync_source_jobs(db, embedder, source="seed", jobs=seed_jobs, tombstone_missing=True)
+        try:
+            db.init_schema()
+            seed_jobs = load_seed_jobs(cfg.seed_jobs_path)
+            sync_stats = sync_source_jobs(db, embedder, source="seed", jobs=seed_jobs, tombstone_missing=True)
 
-        retrieval_summary: dict[str, Any] = {}
-        with db.SessionLocal() as session:
-            for mode in MODES:
-                r5s, r10s, mrrs, ndcgs, lats = [], [], [], [], []
-                for case in dataset["retrieval_cases"]:
-                    relevant = set(case["relevant_ids"])
-                    resp = search_jobs(
+            # Warm the query embedding cache once so modes share identical embeddings
+            # and stay well within Gemini Free Tier RPM limits.
+            embedder.embed_texts(
+                [case["query"] for case in dataset["retrieval_cases"]],
+                task_type="RETRIEVAL_QUERY",
+            )
+
+            retrieval_summary: dict[str, Any] = {}
+            with db.SessionLocal() as session:
+                for mode in MODES:
+                    r5s, r10s, mrrs, ndcgs, lats = [], [], [], [], []
+                    for case in dataset["retrieval_cases"]:
+                        relevant = set(case["relevant_ids"])
+                        resp = search_jobs(
+                            session,
+                            embedder,
+                            query=case["query"],
+                            mode=mode,  # type: ignore[arg-type]
+                            top_k=10,
+                            user_id=f"eval-{case['id']}",
+                            override_skills=case.get("user_skills") or [],
+                            override_locations=case.get("preferred_locations") or [],
+                            override_seniority=case.get("seniority"),
+                            override_remote_only=bool(case.get("remote_only", False)),
+                        )
+                        ranked = [r.job_id for r in resp.results]
+                        r5s.append(recall_at_k(ranked, relevant, 5))
+                        r10s.append(recall_at_k(ranked, relevant, 10))
+                        mrrs.append(mrr(ranked, relevant))
+                        ndcgs.append(ndcg_at_k(ranked, relevant, 10))
+                        lats.append(resp.latency_ms)
+
+                    retrieval_summary[mode] = {
+                        "queries": len(dataset["retrieval_cases"]),
+                        "recall_at_5": round(statistics.fmean(r5s), 4),
+                        "recall_at_10": round(statistics.fmean(r10s), 4),
+                        "mrr": round(statistics.fmean(mrrs), 4),
+                        "ndcg_at_10": round(statistics.fmean(ndcgs), 4),
+                        "p95_latency_ms": round(percentile(lats, 95), 2),
+                    }
+
+                # Agent evals
+                agent_details: list[dict[str, Any]] = []
+                tool_hits = 0
+                schema_passes = 0
+                total_citations = 0
+                verified_citations = 0
+                memory_checks = 0
+                memory_passes = 0
+                for case_idx, case in enumerate(dataset["agent_cases"]):
+                    if cfg.has_gemini and case_idx > 0:
+                        import time
+
+                        time.sleep(15)
+                    uid = f"eval-agent-{case['id']}"
+                    resp = run_career_agent(
                         session,
                         embedder,
-                        query=case["query"],
-                        mode=mode,  # type: ignore[arg-type]
-                        top_k=10,
-                        user_id=f"eval-{case['id']}",
-                        override_skills=case.get("user_skills") or [],
-                        override_locations=case.get("preferred_locations") or [],
-                        override_seniority=case.get("seniority"),
-                        override_remote_only=bool(case.get("remote_only", False)),
+                        user_id=uid,
+                        message=case["message"],
+                        gemini_api_key=cfg.gemini_api_key,
+                        gemini_model=cfg.gemini_model,
                     )
-                    ranked = [r.job_id for r in resp.results]
-                    r5s.append(recall_at_k(ranked, relevant, 5))
-                    r10s.append(recall_at_k(ranked, relevant, 10))
-                    mrrs.append(mrr(ranked, relevant))
-                    ndcgs.append(ndcg_at_k(ranked, relevant, 10))
-                    lats.append(resp.latency_ms)
+                    # Strict Pydantic round-trip check.
+                    AgentResponse.model_validate(resp.model_dump())
+                    schema_passes += 1
 
-                retrieval_summary[mode] = {
-                    "queries": len(dataset["retrieval_cases"]),
-                    "recall_at_5": round(statistics.fmean(r5s), 4),
-                    "recall_at_10": round(statistics.fmean(r10s), 4),
-                    "mrr": round(statistics.fmean(mrrs), 4),
-                    "ndcg_at_10": round(statistics.fmean(ndcgs), 4),
-                    "p95_latency_ms": round(percentile(lats, 95), 2),
-                }
+                    called_tools = {t.tool for t in resp.tool_trace}
+                    expected_tools = set(case["expected_tools"])
+                    tool_ok = expected_tools.issubset(called_tools)
+                    if tool_ok:
+                        tool_hits += 1
 
-            # Agent evals
-            agent_details: list[dict[str, Any]] = []
-            tool_hits = 0
-            schema_passes = 0
-            total_citations = 0
-            verified_citations = 0
-            memory_checks = 0
-            memory_passes = 0
-            for case in dataset["agent_cases"]:
-                uid = f"eval-agent-{case['id']}"
-                resp = run_career_agent(
-                    session,
-                    embedder,
-                    user_id=uid,
-                    message=case["message"],
-                    gemini_api_key=cfg.gemini_api_key,
-                    gemini_model=cfg.gemini_model,
-                )
-                # Strict Pydantic round-trip check.
-                AgentResponse.model_validate(resp.model_dump())
-                schema_passes += 1
+                    for rec in resp.recommendations:
+                        total_citations += 1
+                        if rec.citation_verified:
+                            verified_citations += 1
 
-                called_tools = {t.tool for t in resp.tool_trace}
-                expected_tools = set(case["expected_tools"])
-                tool_ok = expected_tools.issubset(called_tools)
-                if tool_ok:
-                    tool_hits += 1
+                    if case.get("expect_remote_only"):
+                        memory_checks += 1
+                        prof = session.get(UserProfile, uid)
+                        if prof is not None and prof.remote_only is True:
+                            memory_passes += 1
 
-                for rec in resp.recommendations:
-                    total_citations += 1
-                    if rec.citation_verified:
-                        verified_citations += 1
-
-                if case.get("expect_remote_only"):
-                    memory_checks += 1
-                    prof = session.get(UserProfile, uid)
-                    if prof is not None and prof.remote_only is True:
-                        memory_passes += 1
-
-                agent_details.append(
-                    {
-                        "id": case["id"],
-                        "provider": resp.provider,
-                        "expected_tools": sorted(expected_tools),
-                        "called_tools": sorted(called_tools),
-                        "tool_ok": tool_ok,
-                        "citations": len(resp.recommendations),
-                        "hallucinations_removed": len(resp.hallucinated_citations_removed),
-                        "latency_ms": resp.latency_ms,
-                    }
-                )
-
-        db.dispose()
+                    agent_details.append(
+                        {
+                            "id": case["id"],
+                            "provider": resp.provider,
+                            "expected_tools": sorted(expected_tools),
+                            "called_tools": sorted(called_tools),
+                            "tool_ok": tool_ok,
+                            "citations": len(resp.recommendations),
+                            "hallucinations_removed": len(resp.hallucinated_citations_removed),
+                            "latency_ms": resp.latency_ms,
+                        }
+                    )
+        finally:
+            db.dispose()
 
     n_agent = len(dataset["agent_cases"])
     report = {
@@ -224,6 +236,7 @@ def run_all_evals() -> dict[str, Any]:
             "",
             "## Agent Evaluation",
             "",
+            f"- Providers observed: `{sorted({d['provider'] for d in ag['details']})}`",
             f"- Tool-call accuracy: **{ag['tool_call_accuracy']*100:.1f}%**",
             f"- Structured-output (Pydantic) pass rate: **{ag['structured_output_pass_rate']*100:.1f}%**",
             f"- Citation groundedness: **{ag['citation_groundedness']*100:.1f}%**",

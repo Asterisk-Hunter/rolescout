@@ -1,0 +1,94 @@
+{
+  "generated_at_utc": "2026-12-29T15:58:06Z",
+  "embedding_model": "local-hash-semantic-768",
+  "llm_mode": "offline-deterministic",
+  "corpus_size": 40,
+  "retrieval": {
+    "keyword": {
+      "queries": 16,
+      "recall_at_5": 0.6615,
+      "recall_at_10": 0.874,
+      "mrr": 0.9688,
+      "ndcg_at_10": 0.8326,
+      "p95_latency_ms": 13.64
+    },
+    "vector": {
+      "queries": 16,
+      "recall_at_5": 0.7104,
+      "recall_at_10": 0.8823,
+      "mrr": 0.9375,
+      "ndcg_at_10": 0.8303,
+      "p95_latency_ms": 14.64
+    },
+    "hybrid_rrf": {
+      "queries": 16,
+      "recall_at_5": 0.7052,
+      "recall_at_10": 0.9146,
+      "mrr": 0.9375,
+      "ndcg_at_10": 0.8663,
+      "p95_latency_ms": 13.51
+    },
+    "hybrid_rerank": {
+      "queries": 16,
+      "recall_at_5": 0.7667,
+      "recall_at_10": 0.9229,
+      "mrr": 1.0,
+      "ndcg_at_10": 0.8865,
+      "p95_latency_ms": 15.12
+    }
+  },
+  "agent": {
+    "cases": 3,
+    "tool_call_accuracy": 1.0,
+    "structured_output_pass_rate": 1.0,
+    "citation_groundedness": 1.0,
+    "memory_persistence_rate": 1.0,
+    "details": [
+      {
+        "id": "a01",
+        "provider": "offline-deterministic",
+        "expected_tools": [
+          "save_user_preference",
+          "search_jobs"
+        ],
+        "called_tools": [
+          "save_user_preference",
+          "search_jobs"
+        ],
+        "tool_ok": true,
+        "citations": 4,
+        "hallucinations_removed": 0,
+        "latency_ms": 25.05
+      },
+      {
+        "id": "a02",
+        "provider": "offline-deterministic",
+        "expected_tools": [
+          "search_jobs"
+        ],
+        "called_tools": [
+          "search_jobs"
+        ],
+        "tool_ok": true,
+        "citations": 4,
+        "hallucinations_removed": 0,
+        "latency_ms": 16.62
+      },
+      {
+        "id": "a03",
+        "provider": "offline-deterministic",
+        "expected_tools": [
+          "compare_resume_to_job"
+        ],
+        "called_tools": [
+          "compare_resume_to_job",
+          "save_user_preference"
+        ],
+        "tool_ok": true,
+        "citations": 1,
+        "hallucinations_removed": 0,
+        "latency_ms": 8.06
+      }
+    ]
+  }
+}

@@ -18,11 +18,26 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from pydantic import BaseModel, Field
+
 from app.db import ChatMessage, JobPosting, UserProfile, utcnow
 from app.embeddings import EmbeddingProvider
 from app.ingest import KNOWN_SKILLS
 from app.retrieval import search_jobs
 from app.schemas import AgentResponse, CitedRecommendation, ToolCallTrace
+
+
+class _GeminiAgentOutput(BaseModel):
+    """LLM-facing structured output schema (excludes server-owned audit fields).
+
+    Separating this from ``AgentResponse`` prevents ``additionalProperties`` schema
+    rejection on Gemini Developer API and guarantees the model cannot spoof ``tool_trace``.
+    """
+
+    summary: str
+    recommendations: list[CitedRecommendation] = Field(default_factory=list)
+    updated_preferences: list[str] = Field(default_factory=list)
+    next_steps: list[str] = Field(default_factory=list)
 
 JOB_ID_RE = re.compile(r"\b((?:seed|arbeitnow|remoteok)-[a-z0-9\-]+)\b", re.IGNORECASE)
 LOCATION_HINTS: tuple[str, ...] = ("gurugram", "gurgaon", "bengaluru", "bangalore", "delhi ncr", "noida", "hyderabad", "pune", "mumbai", "chennai")
@@ -395,10 +410,20 @@ def _run_gemini_agent(
         f"Recent conversation:\n{history_snippet}"
     )
 
-    # Step 1: Tool-calling pass (automatic function calling handled by google-genai).
-    tool_resp = client.models.generate_content(
+    # Step 1: Tool-calling pass via chat session (recommended AFC path in google-genai).
+    def _call_with_retry(fn: Any) -> Any:
+        for attempt in range(3):
+            try:
+                return fn()
+            except Exception as exc:
+                msg = str(exc)
+                if ("429" in msg or "RESOURCE_EXHAUSTED" in msg) and attempt < 2:
+                    time.sleep(20 * (attempt + 1))
+                    continue
+                raise
+
+    chat = client.chats.create(
         model=model,
-        contents=message,
         config=types.GenerateContentConfig(
             system_instruction=system_prompt,
             tools=[
@@ -410,8 +435,9 @@ def _run_gemini_agent(
             temperature=0.2,
         ),
     )
+    tool_resp = _call_with_retry(lambda: chat.send_message(message))
 
-    # Ensure we only finalize with strict Pydantic structured JSON grounded in tool outputs.
+    # Step 2: Finalize with strict Pydantic structured JSON grounded in tool outputs.
     verified_context = [j.to_public_dict() for j in toolkit.verified_jobs.values()]
     finalize_prompt = (
         f"User message: {message}\n"
@@ -421,21 +447,27 @@ def _run_gemini_agent(
         f"{json.dumps(verified_context[:10])}\n"
         "Return the final structured JSON response."
     )
-    structured = client.models.generate_content(
-        model=model,
-        contents=finalize_prompt,
-        config=types.GenerateContentConfig(
-            system_instruction="Produce concise, accurate, strictly grounded career recommendations.",
-            response_mime_type="application/json",
-            response_schema=AgentResponse,
-            temperature=0.1,
-        ),
+    structured = _call_with_retry(
+        lambda: client.models.generate_content(
+            model=model,
+            contents=finalize_prompt,
+            config=types.GenerateContentConfig(
+                system_instruction="Produce concise, accurate, strictly grounded career recommendations.",
+                response_mime_type="application/json",
+                response_schema=_GeminiAgentOutput,
+                temperature=0.1,
+            ),
+        )
     )
-    parsed = AgentResponse.model_validate_json(structured.text)
-    parsed.provider = f"gemini:{model}"
-    parsed.tool_trace = list(toolkit.traces)
-    parsed.updated_preferences = list(toolkit.updated_preferences)
-    return parsed
+    output = _GeminiAgentOutput.model_validate_json(structured.text)
+    return AgentResponse(
+        summary=output.summary,
+        recommendations=output.recommendations,
+        updated_preferences=list(toolkit.updated_preferences) or output.updated_preferences,
+        next_steps=output.next_steps,
+        tool_trace=list(toolkit.traces),
+        provider=f"gemini:{model}",
+    )
 
 
 def run_career_agent(

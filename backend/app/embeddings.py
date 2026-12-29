@@ -99,7 +99,7 @@ class LocalHashEmbedder:
 
 
 class GeminiEmbedder:
-    """Real Gemini embeddings via ``google-genai`` SDK with automatic 768-dim output."""
+    """Real Gemini embeddings via ``google-genai`` SDK with query cache and 429 backoff."""
 
     def __init__(self, *, api_key: str, model: str = "gemini-embedding-001", dim: int = 768) -> None:
         from google import genai
@@ -107,31 +107,59 @@ class GeminiEmbedder:
         self._client = genai.Client(api_key=api_key)
         self.model_name = model
         self.dim = dim
+        self._cache: dict[tuple[str, str], list[float]] = {}
 
     def embed_texts(self, texts: Sequence[str], *, task_type: str = "RETRIEVAL_DOCUMENT") -> list[list[float]]:
         if not texts:
             return []
+        import time
         from google.genai import types
 
-        out: list[list[float]] = []
+        missing_indices: list[int] = []
+        missing_texts: list[str] = []
+        results: list[list[float] | None] = [None] * len(texts)
+        for i, t in enumerate(texts):
+            key = (task_type, t)
+            cached = self._cache.get(key)
+            if cached is not None:
+                results[i] = cached
+            else:
+                missing_indices.append(i)
+                missing_texts.append(t)
+
         batch_size = 32
-        for start in range(0, len(texts), batch_size):
-            batch = list(texts[start : start + batch_size])
-            response = self._client.models.embed_content(
-                model=self.model_name,
-                contents=batch,
-                config=types.EmbedContentConfig(
-                    task_type=task_type,
-                    output_dimensionality=self.dim,
-                ),
-            )
-            for emb in response.embeddings:
+        for start in range(0, len(missing_texts), batch_size):
+            batch = missing_texts[start : start + batch_size]
+            batch_indices = missing_indices[start : start + batch_size]
+            response = None
+            for attempt in range(4):
+                try:
+                    response = self._client.models.embed_content(
+                        model=self.model_name,
+                        contents=batch,
+                        config=types.EmbedContentConfig(
+                            task_type=task_type,
+                            output_dimensionality=self.dim,
+                        ),
+                    )
+                    break
+                except Exception as exc:
+                    if "429" in str(exc) and attempt < 3:
+                        time.sleep(12 * (attempt + 1))
+                        continue
+                    raise
+            assert response is not None
+            for idx, txt, emb in zip(batch_indices, batch, response.embeddings):
                 arr = np.asarray(emb.values, dtype=np.float32)
                 norm = float(np.linalg.norm(arr))
                 if norm > 1e-12:
                     arr /= norm
-                out.append(arr.tolist())
-        return out
+                vec = arr.tolist()
+                if len(self._cache) < 2048:
+                    self._cache[(task_type, txt)] = vec
+                results[idx] = vec
+
+        return [r if r is not None else [0.0] * self.dim for r in results]
 
 
 def build_embedder(*, api_key: str, model: str, dim: int = 768) -> EmbeddingProvider:

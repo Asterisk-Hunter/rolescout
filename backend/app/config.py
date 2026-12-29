@@ -16,7 +16,7 @@ load_dotenv(BASE_DIR.parent / ".env")
 class Settings:
     def __init__(self) -> None:
         self.gemini_api_key: str = os.environ.get("GEMINI_API_KEY", "").strip()
-        self.gemini_model: str = os.environ.get("GEMINI_MODEL", "gemini-flash-latest").strip()
+        self.gemini_model: str = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
         self.gemini_embedding_model: str = os.environ.get(
             "GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"
         ).strip()

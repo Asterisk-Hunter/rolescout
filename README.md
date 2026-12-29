@@ -20,35 +20,52 @@ RoleScout is an end-to-end job-search agent built with **Next.js, FastAPI, Postg
 ## What you get
 
 - **Two-stage hybrid search.** Compare `keyword` (BM25), `vector` (768-dim cosine), `hybrid_rrf` (Reciprocal Rank Fusion, `k=60`), and `hybrid_rerank` in one Search Lab.
-- **A tool-using career agent.** Typed tools for job search, job details, profile preferences, and resume comparison. Responses use strict Pydantic schemas, and a citation verifier strips any `job_id` that was not returned by a tool in that turn.
+- **A tool-using career agent.** Typed tools for job search, job details, profile preferences, and resume comparison. Responses use strict Pydantic schemas (`_GeminiAgentOutput` separated from server-owned `tool_trace`), and a citation verifier strips any `job_id` that was not returned by a tool in that turn.
 - **Persistent memory and feedback.** Profiles, preferences, chat history, and thumbs-up/down signals persist in the database and feed the personalized reranker.
 - **Incremental index sync.** Seeds curated jobs and pulls from Arbeitnow and RemoteOK. SHA-256 content hashes re-embed only new or changed roles, and removed roles are tombstoned instead of deleted.
-- **Zero-cost local mode.** Runs offline with deterministic hashed embeddings and tool orchestration. Set `GEMINI_API_KEY` to switch to Gemini Flash and `gemini-embedding-001` behind the same interfaces.
+- **Zero-cost local mode.** Runs offline with deterministic hashed embeddings and tool orchestration. Set `GEMINI_API_KEY` to switch to `gemini-2.5-flash` and `gemini-embedding-001` behind the same interfaces (with in-process embedding caching and `429` retry/backoff).
 - **Automated evaluation.** A golden dataset measures retrieval modes and multi-step agent behavior instead of relying on spot checks.
 
 ## Evaluation
 
-Results on **16 golden retrieval queries and 3 multi-step agent cases** over 40 curated jobs, using the offline `local-hash-semantic-768` baseline:
+Results on **16 golden retrieval queries and 3 multi-step agent cases** over 40 curated jobs, comparing **live Google Gemini** ([latest report](evals/results/latest.md)) against the **offline baseline** ([offline baseline](evals/results/offline-baseline.md)).
+
+### Live Gemini (`gemini-embedding-001`, 768-dim)
+
+| Mode | Recall@5 | Recall@10 | MRR | NDCG@10 | p95 latency |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `keyword` (BM25) | 0.661 | 0.874 | 0.969 | 0.833 | 18.7 ms |
+| `vector` (`gemini-embedding-001`) | 0.745 | 0.944 | 1.000 | 0.896 | 15.1 ms |
+| **`hybrid_rrf` (BM25 + Gemini)** | **0.749** | **0.948** | **1.000** | **0.909** | **15.6 ms** |
+| `hybrid_rerank` (personalized) | **0.751** | 0.885 | **1.000** | 0.877 | **15.1 ms** |
+
+### Live Agent Evaluation (`gemini:gemini-2.5-flash`, 3/3 live, zero fallbacks)
+
+- Tool-call accuracy: **100%**
+- Structured-output pass rate: **100%**
+- Citation groundedness: **100%** (`0` hallucinated citations across 5 cited roles)
+- Memory persistence rate: **100%**
+
+### Offline Baseline (`local-hash-semantic-768`)
 
 | Mode | Recall@5 | Recall@10 | MRR | NDCG@10 | p95 latency |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `keyword` (BM25) | 0.661 | 0.874 | 0.969 | 0.833 | 13.6 ms |
 | `vector` (768-dim cosine) | 0.710 | 0.882 | 0.938 | 0.830 | 14.6 ms |
 | `hybrid_rrf` (BM25 + vector) | 0.705 | 0.915 | 0.938 | 0.866 | 13.5 ms |
-| **`hybrid_rerank`** | **0.767** | **0.923** | **1.000** | **0.886** | **15.1 ms** |
+| **`hybrid_rerank` (tuned)** | **0.767** | **0.923** | **1.000** | **0.886** | **15.1 ms** |
 
-- Tool-call accuracy: **100%**
-- Structured-output pass rate: **100%**
-- Citation groundedness: **100%**
-- Memory persistence rate: **100%**
-
-The first reranker weights used harsh remote/seniority penalties. MRR reached 1.000, but Recall@10 fell from 0.915 to 0.796. Softening those penalties into tie-breakers over `0.78 * rrf_norm` restored Recall@10 to 0.923 and lifted NDCG@10 to 0.886. Full output is in [the latest eval report](evals/results/latest.md).
+**What the evals caught and fixed:**
+- **Reranker penalty tuning:** Aggressive remote/seniority penalties hit `MRR = 1.000` but dropped offline `Recall@10` from `0.915` to `0.796`; softening them into tie-breakers lifted `Recall@10` to `0.923` and `NDCG@10` to `0.886`.
+- **Gemini Free Tier RPM limits:** Re-embedding all 16 queries across 4 modes triggered `429 RESOURCE_EXHAUSTED` (100 embed req/min limit). Adding an in-process cache + `429` retry/backoff and warming query embeddings once kept live runs clean.
+- **Gemini Developer API schema boundary:** Passing `AgentResponse` (which includes `ToolCallTrace.args: dict[str, Any]`) directly as `response_schema` failed with `additionalProperties` rejection. Splitting out `_GeminiAgentOutput` fixed structured generation **and** prevented the model from spoofing server-recorded `tool_trace`.
+- **Embedding-dependent optimum:** With weaker offline vectors, `hybrid_rerank` led every metric; with stronger `gemini-embedding-001` vectors, `hybrid_rrf` led `Recall@10` (`0.948`) and `NDCG@10` (`0.909`) while `hybrid_rerank` led `Recall@5` (`0.751`).
 
 ## How it works
 
 1. **Sync** — [ingest.py](backend/app/ingest.py) pulls jobs, normalizes them, hashes each record, and wraps changes in a sync run.
 2. **Retrieve** — [retrieval.py](backend/app/retrieval.py) fuses BM25 and vector rankings, then applies soft skill, location, remote, seniority, freshness, and feedback adjustments.
-3. **Answer** — [agent.py](backend/app/agent.py) calls typed tools, writes a validated `AgentResponse`, and checks every emitted citation against the candidates returned in that turn.
+3. **Answer** — [agent.py](backend/app/agent.py) calls typed tools via `client.chats.create()`, writes a validated `_GeminiAgentOutput` converted to `AgentResponse`, and checks every emitted citation against the candidates returned in that turn.
 4. **Measure** — [evals/run_evals.py](evals/run_evals.py) runs the same retrieval and agent paths against the golden dataset and writes JSON and Markdown reports.
 
 Key design decisions:
