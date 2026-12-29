@@ -1,124 +1,119 @@
-# RoleScout — AI Career Agent & Hybrid Semantic Job Search
+<h1 align="center">RoleScout</h1>
 
-An end-to-end AI career agent built with **Next.js + FastAPI + PostgreSQL (`pgvector` + FTS)** and **Google Gemini (`google-genai`)**. Designed around the real production problems of job-matching products: changing indices, two-stage hybrid retrieval, tool-using agents with memory, strict structured outputs, citation grounding, and automated evaluation.
+<p align="center">An AI career agent with hybrid search, persistent memory, and grounded job recommendations.</p>
 
-```mermaid
-flowchart LR
-  UI["Next.js UI\n(Agent Chat · Search Lab · Evals)"] --> API["FastAPI Backend"]
-  API --> AG["Career Agent\n(Gemini Function Calling + Pydantic JSON)"]
-  AG --> G["Citation Verifier\n(strips unverified job_ids)"]
-  AG --> RET["2-Stage Retrieval\nBM25 + Vector RRF -> Personalized Rerank"]
-  RET --> DB[("PostgreSQL 16\npgvector HNSW + tsvector GIN\n(SQLite fallback for local dev)")]
-  SYNC["Incremental Sync\n(SHA-256 hash dedup + tombstoning)"] --> DB
-  EVAL["evals/run_evals.py\nRecall@K · MRR · NDCG@10 · Groundedness"] --> RET
-```
+<p align="center">
+  <a href="#quick-start"><strong>Quick start</strong></a> ·
+  <a href="#api">API</a> ·
+  <a href="evals/results/latest.md">Eval report</a> ·
+  <a href="#how-it-works">How it works</a>
+</p>
 
-## Key features
-- **Incremental jobs index (`backend/app/ingest.py`):** Syncs curated seed data plus public JSON APIs (**Arbeitnow**, **RemoteOK**). Computes SHA-256 `content_hash` per job so only new/changed descriptions are re-embedded, and **tombstones (`is_active = false`)** removed roles.
-- **Two-stage hybrid search & personalization (`backend/app/retrieval.py`):** Side-by-side comparison of `keyword` (BM25), `vector` (768-dim cosine), `hybrid_rrf` (Reciprocal Rank Fusion, `k=60`), and `hybrid_rerank` (soft-calibrated skill overlap, location/remote fit, seniority, freshness decay, and thumbs-up/down feedback affinity).
-- **Tool-calling agent with persistent memory (`backend/app/agent.py`):** Exposes typed tools (`search_jobs`, `get_job_details`, `save_user_preference`, `compare_resume_to_job`), persists user profiles/preferences/chat history, emits strict Pydantic `AgentResponse` JSON, and runs an **anti-hallucination citation check** stripping any `job_id` not returned by a tool in that turn.
-- **Zero-config offline mode + drop-in Gemini mode:** Runs locally with zero API cost using deterministic 768-dim hashed semantic embeddings and tool orchestration; set `GEMINI_API_KEY` (and install `google-genai`) to switch live to **Gemini Flash + `gemini-embedding-001`**.
+<p align="center">
+  <a href="./.github/readme/hero.webp">
+    <img src="./.github/readme/hero.webp" width="100%" alt="RoleScout agent chat showing tool traces, four grounded job matches, and the persistent memory panel" />
+  </a>
+</p>
 
-## Measured Evaluation Results (`evals/run_evals.py`)
+RoleScout is an end-to-end job-search agent built with **Next.js, FastAPI, PostgreSQL (`pgvector` + full-text search), and Google Gemini**. It is a working study of the hard parts of a matching product: changing indices, two-stage retrieval, tool-using agents with memory, structured outputs, citation grounding, and repeatable evals.
 
-Evaluated on 16 golden retrieval queries + 3 multi-step agent cases over 40 curated jobs (offline `local-hash-semantic-768` baseline — re-run after adding `GEMINI_API_KEY` to compare Gemini embeddings live):
+## What you get
 
-| Mode | Recall@5 | Recall@10 | MRR | NDCG@10 | p95 Latency |
+- **Two-stage hybrid search.** Compare `keyword` (BM25), `vector` (768-dim cosine), `hybrid_rrf` (Reciprocal Rank Fusion, `k=60`), and `hybrid_rerank` in one Search Lab.
+- **A tool-using career agent.** Typed tools for job search, job details, profile preferences, and resume comparison. Responses use strict Pydantic schemas, and a citation verifier strips any `job_id` that was not returned by a tool in that turn.
+- **Persistent memory and feedback.** Profiles, preferences, chat history, and thumbs-up/down signals persist in the database and feed the personalized reranker.
+- **Incremental index sync.** Seeds curated jobs and pulls from Arbeitnow and RemoteOK. SHA-256 content hashes re-embed only new or changed roles, and removed roles are tombstoned instead of deleted.
+- **Zero-cost local mode.** Runs offline with deterministic hashed embeddings and tool orchestration. Set `GEMINI_API_KEY` to switch to Gemini Flash and `gemini-embedding-001` behind the same interfaces.
+- **Automated evaluation.** A golden dataset measures retrieval modes and multi-step agent behavior instead of relying on spot checks.
+
+## Evaluation
+
+Results on **16 golden retrieval queries and 3 multi-step agent cases** over 40 curated jobs, using the offline `local-hash-semantic-768` baseline:
+
+| Mode | Recall@5 | Recall@10 | MRR | NDCG@10 | p95 latency |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `keyword` (BM25) | 0.661 | 0.874 | 0.969 | 0.833 | 13.6 ms |
 | `vector` (768-dim cosine) | 0.710 | 0.882 | 0.938 | 0.830 | 14.6 ms |
-| `hybrid_rrf` (BM25 + Vector) | 0.705 | 0.915 | 0.938 | 0.866 | 13.5 ms |
-| **`hybrid_rerank` (tuned)** | **0.767** | **0.923** | **1.000** | **0.886** | **15.1 ms** |
+| `hybrid_rrf` (BM25 + vector) | 0.705 | 0.915 | 0.938 | 0.866 | 13.5 ms |
+| **`hybrid_rerank`** | **0.767** | **0.923** | **1.000** | **0.886** | **15.1 ms** |
 
-**What the eval caught & fixed:** Our first `hybrid_rerank` weights used harsh `-0.15` / `-0.18` penalties for remote/seniority mismatches — MRR hit `1.000`, but `Recall@10` dropped from `0.915 → 0.796`. Recalibrating them as softer tie-breakers over `0.78 * rrf_norm` raised `Recall@10` to **`0.923`** and `NDCG@10` to **`0.886`** while keeping **`MRR = 1.000`**.
+- Tool-call accuracy: **100%**
+- Structured-output pass rate: **100%**
+- Citation groundedness: **100%**
+- Memory persistence rate: **100%**
 
-- Tool-call accuracy: **100.0%**
-- Structured-output (Pydantic) pass rate: **100.0%**
-- Citation groundedness: **100.0%**
-- Memory persistence rate: **100.0%**
+The first reranker weights used harsh remote/seniority penalties. MRR reached 1.000, but Recall@10 fell from 0.915 to 0.796. Softening those penalties into tie-breakers over `0.78 * rrf_norm` restored Recall@10 to 0.923 and lifted NDCG@10 to 0.886. Full output is in [the latest eval report](evals/results/latest.md).
 
-## Quick start (local, zero Docker needed)
+## How it works
+
+1. **Sync** — [ingest.py](backend/app/ingest.py) pulls jobs, normalizes them, hashes each record, and wraps changes in a sync run.
+2. **Retrieve** — [retrieval.py](backend/app/retrieval.py) fuses BM25 and vector rankings, then applies soft skill, location, remote, seniority, freshness, and feedback adjustments.
+3. **Answer** — [agent.py](backend/app/agent.py) calls typed tools, writes a validated `AgentResponse`, and checks every emitted citation against the candidates returned in that turn.
+4. **Measure** — [evals/run_evals.py](evals/run_evals.py) runs the same retrieval and agent paths against the golden dataset and writes JSON and Markdown reports.
+
+Key design decisions:
+
+- **RRF over raw score sums.** BM25 scores are unbounded while cosine similarity sits in `[-1, 1]`; fusing ranks avoids fragile score calibration.
+- **Hashes plus tombstones.** Only changed descriptions are re-embedded, and expired roles stay referenceable from feedback records.
+- **Post-generation citation verification.** Schema validation checks JSON shape, not factual grounding, so cited IDs are verified separately.
+- **Deterministic offline fallback.** CI, evals, and local development run without API calls while Gemini remains an environment toggle.
+
+## Quick start
 
 Backend (terminal 1):
+
 ```powershell
-cd C:\Data\rolescout\backend
+cd backend
 python -m pip install -r requirements.txt
-# Optional: copy .env.example -> .env and set GEMINI_API_KEY
 uvicorn app.main:app --reload --port 8000
 ```
 
 Frontend (terminal 2):
+
 ```powershell
-cd C:\Data\rolescout\frontend
+cd frontend
 npm install
 npm run dev
 ```
 
-Tests & evals:
+Open `http://localhost:3000`. By default, RoleScout seeds a local SQLite database and runs in offline mode. To use live Gemini calls, copy [backend/.env.example](backend/.env.example) to `backend/.env` and set `GEMINI_API_KEY`.
+
+Tests and evals, from the repository root:
+
 ```powershell
-cd C:\Data\rolescout
 python -m pytest backend/tests/test_rolescout.py -q
 python evals/run_evals.py
 ```
 
-## Production stack (PostgreSQL + `pgvector` + Docker)
+### PostgreSQL + pgvector
+
+With Docker installed, start the full stack with PostgreSQL 16, `pgvector`, the API, and the frontend:
 
 ```powershell
-cd C:\Data\rolescout
 $env:GEMINI_API_KEY = "your-key"
 docker compose up --build
 ```
 
-## API Reference
+## API
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/health` | DB backend, active/tombstoned job counts, LLM & embedding mode |
-| `GET` | `/api/index/stats` | Per-source counts, embedding models, recent sync run history |
-| `POST` | `/api/jobs/sync` | Incremental content-hash sync (+ optional live Arbeitnow/RemoteOK pull & tombstoning) |
+| `GET` | `/api/health` | DB backend, active/tombstoned counts, and LLM/embedding mode |
+| `GET` | `/api/index/stats` | Source counts, embedding models, and recent sync runs |
+| `POST` | `/api/jobs/sync` | Incremental content-hash sync, with optional live API pull and tombstoning |
 | `GET` | `/api/jobs`, `/api/jobs/{job_id}` | List active jobs or fetch one job record |
-| `POST` | `/api/search` | Compare `keyword`, `vector`, `hybrid_rrf`, and `hybrid_rerank` with full score breakdowns |
-| `POST` | `/api/agent/chat` | Tool-calling career agent with memory, strict Pydantic output, and citation verification |
+| `POST` | `/api/search` | Compare all four retrieval modes with score breakdowns |
+| `POST` | `/api/agent/chat` | Run the tool-calling agent with memory and citation verification |
 | `GET` | `/api/agent/history` | Persisted conversation history with tool traces |
-| `GET` / `PUT` | `/api/profile/{user_id}` | Persistent user memory (skills, locations, remote preference, seniority, resume text) |
-| `POST` / `GET` | `/api/feedback` | Explicit thumbs-up/down signals feeding the personalized reranker |
-| `GET` | `/api/evals/latest` | Latest JSON output from `evals/run_evals.py` |
+| `GET`, `PUT` | `/api/profile/{user_id}` | Read or update persistent user memory |
+| `POST`, `GET` | `/api/feedback` | Record or read thumbs-up/down signals |
+| `GET` | `/api/evals/latest` | Latest JSON evaluation report |
 
-## Architecture Decisions (ADRs)
-
-1. **Why Reciprocal Rank Fusion (`k=60`) over raw weighted score sums?**
-   BM25 scores are unbounded and vary by query length, while cosine similarity lives in `[-1, 1]`. RRF fuses *rank positions*, making hybrid retrieval robust without fragile per-corpus score calibration.
-2. **Why SHA-256 `content_hash` + tombstoning during sync?**
-   Re-embedding an entire changing jobs index on every cron run wastes API spend and latency. Hashing normalized job fields ensures embeddings run only for new or changed descriptions, while tombstoning (`is_active = false`) removes expired roles cleanly without breaking foreign-key references in `user_feedback`.
-3. **Why a post-generation citation verifier on top of Pydantic structured outputs?**
-   Schema validation guarantees valid *JSON shape*, not factual *grounding*. Checking every emitted `job_id` against the exact tool-returned candidate set ensures hallucinated roles are stripped and logged before reaching users.
-4. **Why soft reranker weights (`0.78 * rrf_norm`)?**
-   Caught directly by `evals/run_evals.py`: aggressive preference penalties hit `MRR=1.000` at the expense of `Recall@10` (`0.796`). Soft tie-breaking preserved `MRR=1.000` while raising `Recall@10` to `0.923`.
-5. **Why deterministic offline fallback behind the exact same interfaces?**
-   Allows CI, eval regressions, and local development to run instantaneously at zero API cost while keeping Gemini (`google-genai`) a pure env-var toggle (`GEMINI_API_KEY`).
-
-## Project Structure
+## Project layout
 
 ```text
-rolescout/
-├── backend/
-│   ├── app/
-│   │   ├── agent.py        # Gemini function calling + offline tool dispatcher + citation verifier
-│   │   ├── config.py       # Env configuration (Postgres/SQLite, Gemini models, CORS)
-│   │   ├── db.py           # SQLAlchemy 2.0 schema + pgvector HNSW / tsvector GIN setup
-│   │   ├── embeddings.py   # Gemini embeddings + 768-dim deterministic fallback
-│   │   ├── ingest.py       # Incremental hash-dedup sync (seed + Arbeitnow + RemoteOK)
-│   │   ├── main.py         # FastAPI routes
-│   │   ├── retrieval.py    # BM25, vector cosine, RRF, and personalized reranking
-│   │   └── schemas.py      # Pydantic structured output & API contracts
-│   ├── data/seed_jobs.json # 40 curated jobs (AI/LLM, backend, systems, India & remote)
-│   ├── tests/              # End-to-end pytest suite
-│   ├── Dockerfile
-│   └── requirements.txt
-├── evals/
-│   ├── golden_dataset.json # 16 retrieval queries + 3 multi-step agent eval cases
-│   ├── run_evals.py        # Computes Recall@5/10, MRR, NDCG@10, p95 latency, groundedness
-│   └── results/            # Generated latest.json and latest.md reports
-├── frontend/               # Next.js 15 + TypeScript + Tailwind (Agent Chat, Search Lab, Evals)
-└── docker-compose.yml      # pgvector/pgvector:pg16 + backend + frontend
+backend/    FastAPI app, retrieval, agent, ingestion, embeddings, tests
+frontend/   Next.js 15 + TypeScript + Tailwind UI (Agent Chat, Search Lab, Eval Report)
+evals/      Golden dataset, evaluation runner, and generated reports
+docker-compose.yml   PostgreSQL/pgvector + backend + frontend
 ```
