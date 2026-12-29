@@ -1,0 +1,171 @@
+{
+  "retrieval_cases": [
+    {
+      "id": "r01",
+      "query": "AI career agent tool calling memory structured outputs Gurugram",
+      "relevant_ids": ["seed-elip-01", "seed-14", "seed-36", "seed-04", "seed-07"],
+      "user_skills": ["python", "fastapi", "llm", "agents", "postgresql", "docker"],
+      "preferred_locations": ["gurugram", "delhi ncr"],
+      "remote_only": false,
+      "seniority": "intern"
+    },
+    {
+      "id": "r02",
+      "query": "RAG pipeline hybrid vector search reranking evals Recall MRR",
+      "relevant_ids": ["seed-02", "seed-elip-01", "seed-06", "seed-32", "seed-10"],
+      "user_skills": ["python", "rag", "pgvector", "embeddings", "evals"],
+      "preferred_locations": ["bengaluru", "gurugram"],
+      "remote_only": false,
+      "seniority": "intern"
+    },
+    {
+      "id": "r03",
+      "query": "distributed systems backend webhooks queues Redis p99 latency",
+      "relevant_ids": ["seed-03", "seed-25", "seed-18", "seed-34", "seed-09"],
+      "user_skills": ["python", "fastapi", "postgresql", "redis", "docker"],
+      "preferred_locations": ["bengaluru"],
+      "remote_only": false,
+      "seniority": "intern"
+    },
+    {
+      "id": "r04",
+      "query": "LLM evaluation golden dataset hallucination checks grounded citations",
+      "relevant_ids": ["seed-10", "seed-19", "seed-04", "seed-02", "seed-elip-01"],
+      "user_skills": ["python", "llm", "evals", "pytest", "pydantic"],
+      "preferred_locations": [],
+      "remote_only": false,
+      "seniority": "early-career"
+    },
+    {
+      "id": "r05",
+      "query": "Next.js TypeScript FastAPI PostgreSQL full stack remote intern",
+      "relevant_ids": ["seed-05", "seed-24", "seed-11", "seed-36", "seed-20"],
+      "user_skills": ["nextjs", "typescript", "react", "fastapi", "postgresql"],
+      "preferred_locations": ["remote"],
+      "remote_only": true,
+      "seniority": "intern"
+    },
+    {
+      "id": "r06",
+      "query": "student job matching copilot resume gap analysis semantic search",
+      "relevant_ids": ["seed-36", "seed-14", "seed-elip-01", "seed-06"],
+      "user_skills": ["python", "fastapi", "pgvector", "rag", "nextjs"],
+      "preferred_locations": ["delhi ncr", "gurugram"],
+      "remote_only": false,
+      "seniority": "early-career"
+    },
+    {
+      "id": "r07",
+      "query": "incremental document indexing content hash deduplication semantic retrieval",
+      "relevant_ids": ["seed-32", "seed-22", "seed-21", "seed-02", "seed-elip-01"],
+      "user_skills": ["python", "postgresql", "pgvector", "semantic search"],
+      "preferred_locations": [],
+      "remote_only": true,
+      "seniority": "early-career"
+    },
+    {
+      "id": "r08",
+      "query": "Docker Cloud Run Nginx Prometheus CI/CD deployment intern",
+      "relevant_ids": ["seed-12", "seed-39", "seed-25", "seed-03"],
+      "user_skills": ["docker", "gcp", "cloud run", "linux", "nginx", "prometheus"],
+      "preferred_locations": ["noida", "remote"],
+      "remote_only": false,
+      "seniority": "intern"
+    },
+    {
+      "id": "r09",
+      "query": "multiplayer WebSockets matchmaking Redis pubsub load testing",
+      "relevant_ids": ["seed-34", "seed-15", "seed-03", "seed-05"],
+      "user_skills": ["python", "fastapi", "websockets", "redis", "postgresql"],
+      "preferred_locations": ["remote"],
+      "remote_only": true,
+      "seniority": "intern"
+    },
+    {
+      "id": "r10",
+      "query": "recommender systems two tower personalization ranking feedback",
+      "relevant_ids": ["seed-16", "seed-06", "seed-36", "seed-elip-01"],
+      "user_skills": ["python", "ranking", "embeddings", "redis", "sql"],
+      "preferred_locations": ["bengaluru"],
+      "remote_only": false,
+      "seniority": "early-career"
+    },
+    {
+      "id": "r11",
+      "query": "code execution sandbox untrusted containers judge VM worker heartbeats",
+      "relevant_ids": ["seed-18", "seed-03", "seed-33"],
+      "user_skills": ["docker", "python", "linux", "postgresql", "fastapi"],
+      "preferred_locations": [],
+      "remote_only": true,
+      "seniority": "early-career"
+    },
+    {
+      "id": "r12",
+      "query": "analytics event ingestion DuckDB Parquet ClickHouse rollups",
+      "relevant_ids": ["seed-08", "seed-21", "seed-19", "seed-24"],
+      "user_skills": ["python", "postgresql", "duckdb", "parquet", "fastapi"],
+      "preferred_locations": ["hyderabad"],
+      "remote_only": true,
+      "seniority": "early-career"
+    },
+    {
+      "id": "r13",
+      "query": "PostgreSQL indexing HNSW vector similarity GIN full text query optimization",
+      "relevant_ids": ["seed-40", "seed-22", "seed-02", "seed-32"],
+      "user_skills": ["postgresql", "pgvector", "sql", "indexing"],
+      "preferred_locations": ["bengaluru"],
+      "remote_only": true,
+      "seniority": "intern"
+    },
+    {
+      "id": "r14",
+      "query": "quantum computing Qiskit simulation circuits Python intern",
+      "relevant_ids": ["seed-13"],
+      "user_skills": ["python", "qiskit", "numpy", "pytest"],
+      "preferred_locations": ["remote"],
+      "remote_only": true,
+      "seniority": "intern"
+    },
+    {
+      "id": "r15",
+      "query": "assistant that calls APIs validates JSON schemas and automates support tasks",
+      "relevant_ids": ["seed-30", "seed-07", "seed-04", "seed-15"],
+      "user_skills": ["python", "llm", "agents", "tool calling", "fastapi"],
+      "preferred_locations": ["remote"],
+      "remote_only": true,
+      "seniority": "intern"
+    },
+    {
+      "id": "r16",
+      "query": "agent tracing OpenTelemetry token costs latency dashboards",
+      "relevant_ids": ["seed-19", "seed-10", "seed-07"],
+      "user_skills": ["python", "opentelemetry", "llm", "evals", "fastapi"],
+      "preferred_locations": [],
+      "remote_only": true,
+      "seniority": "early-career"
+    }
+  ],
+  "agent_cases": [
+    {
+      "id": "a01",
+      "message": "I want remote Python FastAPI AI agent internships. Remember I prefer remote only.",
+      "expected_tools": ["save_user_preference", "search_jobs"],
+      "expect_remote_only": true,
+      "must_cite_valid_ids": true
+    },
+    {
+      "id": "a02",
+      "message": "Find me LLM search and RAG roles in Gurugram that match Python, FastAPI, PostgreSQL, and Docker.",
+      "expected_tools": ["search_jobs"],
+      "expect_location_hint": "gurugram",
+      "must_cite_valid_ids": true
+    },
+    {
+      "id": "a03",
+      "message": "Compare my skills (Python, FastAPI, Docker, PostgreSQL) against seed-elip-01 and explain the gaps.",
+      "expected_tools": ["compare_resume_to_job"],
+      "target_job_id": "seed-elip-01",
+      "must_cite_valid_ids": true
+    }
+  ]
+}
